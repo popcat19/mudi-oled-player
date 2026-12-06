@@ -1,0 +1,20 @@
+[media]
+path = "video.mp4"
+start = 0
+# duration = 16
+
+[render]
+method = "shadow-detail"
+fps = 8
+phases = 1
+font = "glyphs.json"
+shadow_cutoff = 80
+shadow_min_mean = 112
+
+[router]
+host = "root@mudi"
+mcu_version = "V 2.0.8"
+
+[audio]
+enabled = true
+volume = 100

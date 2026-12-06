@@ -8,6 +8,8 @@ from pathlib import Path
 WIDTH, HEIGHT = 128, 64
 CELL_WIDTH, CELL_HEIGHT = 8, 16
 FONT_BYTES = bytes(range(32, 127)) + bytes((0xA2, 0xAA, 0xAB))
+SHADOW_PALETTE = bytes(glyph for glyph in FONT_BYTES if glyph not in (34, 92))
+STROKE_PALETTE = b" .,:;!+-_=|/()[]<>#@*\xa2\xaa\xab"
 MAGIC = "mudi-oled-v1"
 
 
@@ -27,7 +29,7 @@ def density(light, ramp):
 def legacy_frame(samples, render, ramp, edge):
     return bytes(
         edge
-        if render.method == "hybrid"
+        if render.method != "ascii"
         and upper <= render.edge_upper_max
         and lower >= render.edge_lower_min
         else density((upper + lower) / 2, ramp)
@@ -64,6 +66,46 @@ def cell_glyph(cell, render, ramp, edge, masks):
     return min(
         masks, key=lambda glyph: sum(255 - 2 * cell[pixel] for pixel in masks[glyph])
     )
+
+
+def shadow_options(font, baseline, palette):
+    return {
+        glyph: [
+            (
+                candidate,
+                font[candidate],
+                sum(1 << pixel for pixel in font[candidate] - font[glyph]),
+            )
+            for candidate in palette
+            if len(font[glyph]) - 4 <= len(font[candidate]) <= len(font[glyph]) + 8
+        ]
+        for glyph in baseline
+    }
+
+
+def shadow_frame(first, pixel_cells, render, font, options):
+    revised = bytearray(first)
+    for index, (glyph, cell) in enumerate(zip(first, pixel_cells, strict=True)):
+        if not render.shadow_min_mean * len(cell) <= sum(cell) <= 224 * len(cell):
+            continue
+        if max(cell) - min(cell) < 96:
+            continue
+        dark = sum(
+            1 << pixel
+            for pixel, brightness in enumerate(cell)
+            if brightness < render.shadow_cutoff
+        )
+        best_score = (
+            sum(cell[pixel] for pixel in font[glyph]) - 128 * len(font[glyph]) + 150
+        )
+        for candidate, mask, added in options[glyph]:
+            if dark & added:
+                continue
+            score = sum(cell[pixel] for pixel in mask) - 128 * len(mask)
+            if score > best_score:
+                best_score = score
+                revised[index] = candidate
+    return revised
 
 
 def load_font(path):
@@ -115,12 +157,14 @@ def phase_options(masks, glyphs, alternates):
     }
 
 
-def second_phase(first, pixel_cells, options, budget):
+def second_phase(first, pixel_cells, options, budget, shadow_cutoff=0):
     candidates = []
     for index, (glyph, cell) in enumerate(zip(first, pixel_cells, strict=True)):
         if min(cell) >= 96 or max(cell) <= 160:
             continue
         for alternate, added in options[glyph]:
+            if shadow_cutoff and any(cell[pixel] < shadow_cutoff for pixel in added):
+                continue
             gain = sum(4 * cell[pixel] - 355 for pixel in added)
             if gain > 0:
                 candidates.append((gain, index, alternate, len(added)))
@@ -176,28 +220,43 @@ def render_video(config, output):
     render = config.render
     ramp = bytes.fromhex(render.ramp)
     edge = bytes.fromhex(render.edge_glyph)[0]
-    legacy = render.method in ("hybrid", "ascii")
+    shadow = render.method == "shadow-detail"
+    legacy = shadow or render.method in ("hybrid", "ascii")
     fitted = render.method in ("contour", "mask-fit")
-    palette = dict.fromkeys(bytes.fromhex(render.glyphs))
+    phased = render.phases == 2
+    palette = dict.fromkeys(
+        bytes.fromhex(render.glyphs)
+        if render.glyphs is not None
+        else SHADOW_PALETTE
+        if shadow
+        else STROKE_PALETTE
+    )
     masks = {}
-    if fitted or render.phases == 2:
+    if shadow or fitted or phased:
+        if render.font is None:
+            raise ValueError(
+                'render.font is required for shadow-detail. Use extract-font or select method = "hybrid".'
+            )
         font = load_font(render.font)
-        needed = set(ramp) | palette.keys() if fitted else set(ramp) | {edge}
-        if render.phases == 2:
-            needed.update(palette)
+        baseline = set(ramp)
+        if shadow or render.method in ("hybrid", "contrast"):
+            baseline.add(edge)
+        needed = baseline | palette.keys()
         if missing := needed - font.keys():
             raise ValueError(
                 f"font is missing glyph bytes: {bytes(sorted(missing)).hex(' ')}"
             )
         masks = {glyph: font[glyph] for glyph in palette}
-        if render.phases == 2:
+        if shadow:
+            replacements = shadow_options(font, baseline, palette)
+        if phased:
             options = phase_options(font, needed, palette)
 
     count = 0
     with ExitStack() as stack:
         sizes = (16, 8) if legacy else (WIDTH, HEIGHT)
         stream = stack.enter_context(samples(config, *sizes))
-        if legacy and render.phases == 2:
+        if legacy and (shadow or phased):
             fine = stack.enter_context(samples(config, WIDTH, HEIGHT))
             pairs = zip(stream, fine, strict=True)
         else:
@@ -212,10 +271,18 @@ def render_video(config, output):
                         cell_glyph(cell, render, ramp, edge, masks)
                         for cell in cells(full_frame)
                     )
+                if shadow:
+                    first = shadow_frame(
+                        first, cells(full_frame), render, font, replacements
+                    )
                 target.write(first.hex() + "\n")
-                if render.phases == 2:
+                if phased:
                     second = second_phase(
-                        first, cells(full_frame), options, render.phase_pixel_budget
+                        first,
+                        cells(full_frame),
+                        options,
+                        render.phase_pixel_budget,
+                        render.shadow_cutoff if shadow else 0,
                     )
                     target.write(second.hex() + "\n")
                 count += 1

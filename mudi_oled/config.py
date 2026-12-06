@@ -5,12 +5,12 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-METHODS = ("hybrid", "ascii", "contrast", "contour", "mask-fit")
+METHODS = ("shadow-detail", "hybrid", "ascii", "contrast", "contour", "mask-fit")
 
 
 @dataclass(frozen=True)
 class Render:
-    method: str = "hybrid"
+    method: str = "shadow-detail"
     fps: int = 8
     phases: int = 1
     ramp: str = "202e3a2b2340"
@@ -18,7 +18,9 @@ class Render:
     edge_threshold: int = 20
     edge_upper_max: int = 80
     edge_lower_min: int = 180
-    glyphs: str = "202e2c3a3b212b2d5f3d7c2f28295b5d3c3e23402aa2aaab"
+    glyphs: str | None = None
+    shadow_cutoff: int = 80
+    shadow_min_mean: int = 112
     phase_pixel_budget: int = 64
     font: Path | None = None
 
@@ -29,7 +31,10 @@ class Render:
             raise ValueError("render.phases must be 1 or 2")
         if self.method not in METHODS:
             raise ValueError(f"render.method must be one of {', '.join(METHODS)}")
-        for value in (self.ramp, self.edge_glyph, self.glyphs):
+        palettes = (self.ramp, self.edge_glyph)
+        if self.glyphs is not None:
+            palettes += (self.glyphs,)
+        for value in palettes:
             if not isinstance(value, str) or not bytes.fromhex(value):
                 raise ValueError("render glyph palettes must be nonempty hex strings")
             validate_glyphs(bytes.fromhex(value))
@@ -39,9 +44,15 @@ class Render:
             raise ValueError("render.edge_glyph must be one byte")
         if type(self.edge_threshold) is not int or not 1 <= self.edge_threshold <= 255:
             raise ValueError("render.edge_threshold must be an integer from 1 to 255")
-        for threshold in (self.edge_upper_max, self.edge_lower_min):
+        for key in (
+            "edge_upper_max",
+            "edge_lower_min",
+            "shadow_cutoff",
+            "shadow_min_mean",
+        ):
+            threshold = getattr(self, key)
             if type(threshold) is not int or not 0 <= threshold <= 255:
-                raise ValueError("hybrid cutoffs must be integers from 0 to 255")
+                raise ValueError(f"render.{key} must be an integer from 0 to 255")
         if (
             type(self.phase_pixel_budget) is not int
             or not 0 <= self.phase_pixel_budget <= 256

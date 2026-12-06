@@ -2,6 +2,7 @@
 
 Playback profiles for the GL-E750 OLED.
 
+- `shadow-detail.toml` selects the default shadow-preserving renderer.
 - `hybrid.toml` selects the original ASCII and lower-edge renderer.
 - `ascii.toml` selects the brightness ramp alone.
 - `contrast.toml` selects the initial release's lower-edge renderer.
