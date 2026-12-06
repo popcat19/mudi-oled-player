@@ -86,13 +86,14 @@ class Config:
     audio_device: str | None
     audio_volume: int
     audio_offset_ms: int = 0
+    comparison: bool = False
 
     @classmethod
     def load(cls, path: Path):
         with path.open("rb") as stream:
             data = tomllib.load(stream)
         sections = {
-            "media": {"path", "start", "duration"},
+            "media": {"path", "start", "duration", "comparison"},
             "render": set(Render.__dataclass_fields__),
             "router": {"host", "mcu_version"},
             "audio": {"enabled", "device", "volume", "offset_ms"},
@@ -108,6 +109,9 @@ class Config:
         media = data.get("media", {})
         if not isinstance(media.get("path"), str) or not media["path"]:
             raise ValueError("media.path is required")
+        comparison = media.get("comparison", False)
+        if type(comparison) is not bool:
+            raise ValueError("media.comparison must be boolean")
         start = media.get("start", 0)
         duration = media.get("duration")
         if type(start) not in (int, float) or not math.isfinite(start) or start < 0:
@@ -158,4 +162,5 @@ class Config:
             device,
             volume,
             offset,
+            comparison,
         )

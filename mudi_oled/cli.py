@@ -3,6 +3,7 @@
 import argparse
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from .config import Config
@@ -23,6 +24,12 @@ def main():
     )
     player.add_argument("config", type=Path)
     player.add_argument("--frames", type=Path, help="Use a previously rendered stream")
+    player.add_argument(
+        "--comparison",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Show the source video in a synchronized desktop window",
+    )
     font = commands.add_parser(
         "extract-font", help="Extract glyph masks from a local firmware image"
     )
@@ -35,6 +42,8 @@ def main():
             extract_font(args.firmware, args.output, args.offset)
             return
         config = Config.load(args.config)
+        if args.command == "play" and args.comparison is not None:
+            config = replace(config, comparison=args.comparison)
         if args.command == "render":
             count = render_video(config, args.output)
             print(f"Rendered {count} source frames at {config.render.fps} fps")

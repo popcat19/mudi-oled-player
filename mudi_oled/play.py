@@ -1,4 +1,4 @@
-"""Stage a frame stream over SSH and cue local mpv audio."""
+"""Stage a frame stream over SSH and cue local mpv playback."""
 
 import json
 import math
@@ -44,7 +44,7 @@ def terminate(process):
             process.wait()
 
 
-def cue_audio(stack, config, duration):
+def cue_media(stack, config, duration):
     socket_path = (
         Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="mudi-audio-")))
         / "mpv.sock"
@@ -52,26 +52,28 @@ def cue_audio(stack, config, duration):
     device = (
         [] if config.audio_device is None else [f"--audio-device={config.audio_device}"]
     )
-    audio = subprocess.Popen(
+    video = ["--title=Mudi OLED comparison"] if config.comparison else ["--no-video"]
+    sound = device if config.audio else ["--no-audio"]
+    media = subprocess.Popen(
         [
             "mpv",
             "--no-config",
-            "--no-video",
+            *video,
             "--pause",
             "--no-terminal",
             f"--volume={config.audio_volume}",
             f"--start={config.start}",
             f"--length={duration}",
-            *device,
+            *sound,
             f"--input-ipc-server={socket_path}",
             str(config.source.resolve()),
         ]
     )
-    stack.callback(terminate, audio)
+    stack.callback(terminate, media)
     control = stack.enter_context(socket.socket(socket.AF_UNIX))
     control.settimeout(3)
     for _ in range(100):
-        if audio.poll() is not None:
+        if media.poll() is not None:
             raise RuntimeError("mpv exited during startup")
         try:
             control.connect(str(socket_path))
@@ -92,12 +94,24 @@ def cue_audio(stack, config, duration):
         raise RuntimeError("mpv closed its control socket")
 
     for _ in range(50):
-        track = command("get_property", "current-tracks/audio").get("data")
+        audio_ready = not config.audio or command(
+            "get_property", "current-tracks/audio"
+        ).get("data")
+        video_ready = not config.comparison or command(
+            "get_property", "vo-configured"
+        ).get("data")
         position = command("get_property", "time-pos").get("data")
-        if track and position is not None and abs(position - config.start) < 0.25:
-            return audio, command
+        if (
+            audio_ready
+            and video_ready
+            and position is not None
+            and abs(position - config.start) < 0.25
+        ):
+            if config.comparison:
+                print(f"Comparison window ready at {position:.3f} s", flush=True)
+            return media, command
         time.sleep(0.05)
-    raise RuntimeError("mpv did not cue the requested audio position")
+    raise RuntimeError("mpv did not cue the requested media position and outputs")
 
 
 def play(config, frames):
@@ -129,9 +143,9 @@ def play(config, frames):
             bundle.seek(0)
             subprocess.run(ssh + [f"tar -xf - -C {remote}"], stdin=bundle, check=True)
         with ExitStack() as stack:
-            audio = command = None
-            if config.audio:
-                audio, command = cue_audio(stack, config, duration)
+            media = command = None
+            if config.audio or config.comparison:
+                media, command = cue_media(stack, config, duration)
             offset = config.audio_offset_ms if config.audio else 0
             remote_command = shlex.join(
                 [
@@ -148,14 +162,14 @@ def play(config, frames):
             )
             stack.callback(terminate, router)
             handed_off = True
-            started = audio_started = False
+            started = media_started = False
             cue = "Audio cue" if offset < 0 else "Playback started"
             for line in router.stdout:
                 print(line, end="", flush=True)
                 event = line.strip()
                 if event == "Playback started":
                     started = True
-                if event == cue and command is not None and not audio_started:
+                if event == cue and command is not None and not media_started:
                     if offset > 0:
                         time.sleep(offset / 1000)
                     start = time.monotonic()
@@ -164,14 +178,14 @@ def play(config, frames):
                         != "success"
                     ):
                         raise RuntimeError("mpv did not start playback")
-                    audio_started = True
+                    media_started = True
                     print(
-                        f"Audio unpause acknowledged in {(time.monotonic() - start) * 1000:.0f} ms after the command",
+                        f"mpv unpause acknowledged in {(time.monotonic() - start) * 1000:.0f} ms after the command",
                         flush=True,
                     )
             if router.wait() or not started:
                 raise RuntimeError("router playback or stock service recovery failed")
-            if audio is not None and (not audio_started or audio.wait(timeout=10)):
+            if media is not None and (not media_started or media.wait(timeout=10)):
                 raise RuntimeError("mpv playback failed")
     finally:
         if not handed_off:

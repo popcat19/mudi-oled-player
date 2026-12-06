@@ -18,7 +18,10 @@ Set `media.path` and `router.host` in `local.toml`. The default shadow-detail pr
 mudi-oled play local.toml
 mudi-oled render local.toml video.frames
 mudi-oled play local.toml --frames video.frames
+mudi-oled play local.toml --comparison
 ```
+
+Use `--comparison` or set `media.comparison = true` to show the source video in a desktop window. The player cues the window before OLED playback and starts it in the same mpv session as the audio. Use `--no-comparison` to override the config for one run. When comparison and audio are both enabled, `audio.offset_ms` shifts the entire mpv session relative to the OLED.
 
 The router stages the frame stream under `/tmp`. Playback temporarily pauses the stock MCU service and uses its configured UART and baud rate. Cleanup restarts the service and checks its firmware response and executable checksum. A watchdog attempts to restore the service if the session is interrupted. The player takes exclusive ownership of the MCU during playback, so stock OLED status updates resume afterward. The player sends a blank frame to warm up the UART before starting the video clock. By default, audio starts on the first scheduled frame write. Use `audio.offset_ms` to adjust for speaker latency and OLED scanout. Positive values delay audio, and negative values cue it ahead of the OLED. The default is `0`.
 
