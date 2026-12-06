@@ -1,0 +1,16 @@
+[media]
+path = "video.mp4"
+
+[render]
+fps = 8
+phases = 2
+font = "glyphs.json"
+phase_pixel_budget = 64
+
+[router]
+host = "root@mudi"
+mcu_version = "V 2.0.8"
+
+[audio]
+enabled = true
+volume = 100

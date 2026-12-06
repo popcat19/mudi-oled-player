@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mudi-oled-player"
+version = "0.1.0"
+description = "Render video as glyphs on a GL.iNet GL-E750 OLED"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+
+[project.scripts]
+mudi-oled = "mudi_oled.cli:main"
+
+[tool.setuptools]
+packages = ["mudi_oled"]
+
+[tool.setuptools.package-data]
+mudi_oled = ["router/*.lua", "router/*.sh"]

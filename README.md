@@ -1,0 +1,52 @@
+# Mudi OLED Player
+
+Play a local video on the built-in OLED of a GL.iNet GL-E750 (Mudi) with optional audio on the computer running the player. The renderer fits the source to 128×64 pixels and maps it to the MCU's 16×4 grid of 8×16 glyphs. The default 8 fps preserves the source timeline, and the player skips missed write deadlines.
+
+## Setup
+
+Use Python 3.11 or newer, FFmpeg for rendering, OpenSSH for playback, and mpv for audio. The router needs GL.iNet's stock MCU service and `eco`. The tested device runs GL.iNet 4.3.31 with MCU V 2.0.8.
+
+```sh
+python3 -m pip install .
+cp examples/hybrid.toml local.toml
+```
+
+Set `media.path` and `router.host` in `local.toml`. Set up key-based root SSH and verify the router's host key before using the player. Disable OLED power saving for the session. Use `audio.device` to select an mpv output from `mpv --audio-device=help`, or leave it unset for the system default. Paths are relative to the TOML file.
+
+```sh
+mudi-oled play local.toml
+mudi-oled render local.toml video.frames
+mudi-oled play local.toml --frames video.frames
+```
+
+The router stages the frame stream under `/tmp`. Playback temporarily pauses the stock MCU service and uses its configured UART and baud rate. Cleanup restarts the service and checks its firmware response and executable checksum. A watchdog attempts to restore the service if the session is interrupted. The player takes exclusive ownership of the MCU during playback, so stock OLED status updates resume afterward. Audio starts when the router reports the first UART write. Speaker latency and OLED scanout affect physical sync.
+
+## Rendering
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `media.start` | `0` | Start time in seconds for video and audio. |
+| `media.duration` | full remainder | Optional clip length in seconds. |
+| `render.fps` | `8` | Number of source frames sampled per second. |
+| `render.ramp` | `202e3a2b2340` | Hex-encoded glyph bytes ordered from dark to light. |
+| `render.edge_glyph` | `aa` | Single byte for cells with a brighter lower half. |
+| `render.edge_threshold` | `20` | Minimum luma difference for the lower edge glyph. |
+| `render.phases` | `1` | One steady write or two equally spaced writes per source frame. |
+| `render.font` | unset | JSON glyph masks required for two phases. |
+| `render.phase_pixel_budget` | `64` | Maximum extra lit pixels in the second phase according to the masks. |
+
+The two-phase renderer keeps the hybrid glyphs in the first phase. In the second, it selects glyphs whose masks retain the original strokes and add pixels near a silhouette edge. Alternation can produce shimmer because the MCU updates glyphs sequentially. UART write counts measure transport, while visible updates depend on the MCU and OLED.
+
+Copy `examples/two-phase.toml` for a two-phase profile and supply your own glyph masks. The following command uses the table layout found in the public GL-E750 MCU 1.0.7 image. Its masks approximate the installed 2.0.8 font. A mask map recorded from the target device can be supplied in the same format.
+
+```sh
+mudi-oled extract-font e750-mcu.bin glyphs.json
+```
+
+## Extension points
+
+- A glyph mask map is a JSON object keyed by two-digit hex bytes. Each value is a list of 16 rows, each containing eight `0` or `1` characters. The renderer uses the same row and column order as the visible OLED.
+- A frame stream begins with `mudi-oled-v1 FPS PHASES`. Every following line is exactly 128 lowercase hex characters encoding one 64-byte display write in row-major order. Two-phase streams put the two rows for each source frame next to each other. A separate renderer can produce this format for `play --frames`. When using audio, keep the config's media path and start time aligned with the pre-rendered stream.
+- The stock text protocol accepts single-byte glyphs. The writer permits printable ASCII except double quote and backslash, plus the tested bytes `a2`, `aa`, and `ab`. UTF-8 sequences consume one cell per byte. The protocol details are documented by GL.iNet. [GL-E750 MCU instructions](https://github.com/gl-inet/GL-E750-MCU-instruction)
+
+The repo contains no source video or audio, MCU firmware, extracted font table, or device-specific SSH config.
