@@ -85,6 +85,7 @@ class Config:
     audio: bool
     audio_device: str | None
     audio_volume: int
+    audio_offset_ms: int = 0
 
     @classmethod
     def load(cls, path: Path):
@@ -94,7 +95,7 @@ class Config:
             "media": {"path", "start", "duration"},
             "render": set(Render.__dataclass_fields__),
             "router": {"host", "mcu_version"},
-            "audio": {"enabled", "device", "volume"},
+            "audio": {"enabled", "device", "volume", "offset_ms"},
         }
         if data.keys() - sections.keys():
             raise ValueError(
@@ -143,6 +144,9 @@ class Config:
             raise ValueError(
                 "audio.enabled must be boolean and audio.volume an integer from 0 to 100"
             )
+        offset = audio.get("offset_ms", 0)
+        if type(offset) is not int or not -5000 <= offset <= 5000:
+            raise ValueError("audio.offset_ms must be an integer from -5000 to 5000")
         return cls(
             path.parent / media["path"],
             start,
@@ -153,4 +157,5 @@ class Config:
             enabled,
             device,
             volume,
+            offset,
         )

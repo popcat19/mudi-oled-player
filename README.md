@@ -20,7 +20,7 @@ mudi-oled render local.toml video.frames
 mudi-oled play local.toml --frames video.frames
 ```
 
-The router stages the frame stream under `/tmp`. Playback temporarily pauses the stock MCU service and uses its configured UART and baud rate. Cleanup restarts the service and checks its firmware response and executable checksum. A watchdog attempts to restore the service if the session is interrupted. The player takes exclusive ownership of the MCU during playback, so stock OLED status updates resume afterward. Audio starts when the router reports the first UART write. Speaker latency and OLED scanout affect physical sync.
+The router stages the frame stream under `/tmp`. Playback temporarily pauses the stock MCU service and uses its configured UART and baud rate. Cleanup restarts the service and checks its firmware response and executable checksum. A watchdog attempts to restore the service if the session is interrupted. The player takes exclusive ownership of the MCU during playback, so stock OLED status updates resume afterward. The player sends a blank frame to warm up the UART before starting the video clock. By default, audio starts on the first scheduled frame write. Use `audio.offset_ms` to adjust for speaker latency and OLED scanout. Positive values delay audio, and negative values cue it ahead of the OLED. The default is `0`.
 
 ## Rendering
 

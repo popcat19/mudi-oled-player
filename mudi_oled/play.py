@@ -132,6 +132,7 @@ def play(config, frames):
             audio = command = None
             if config.audio:
                 audio, command = cue_audio(stack, config, duration)
+            offset = config.audio_offset_ms if config.audio else 0
             remote_command = shlex.join(
                 [
                     "sh",
@@ -139,6 +140,7 @@ def play(config, frames):
                     remote,
                     str(math.ceil(duration) + 35),
                     config.mcu_version or "",
+                    str(max(0, -offset) / 1000),
                 ]
             )
             router = subprocess.Popen(
@@ -146,25 +148,30 @@ def play(config, frames):
             )
             stack.callback(terminate, router)
             handed_off = True
-            started = False
+            started = audio_started = False
+            cue = "Audio cue" if offset < 0 else "Playback started"
             for line in router.stdout:
                 print(line, end="", flush=True)
-                if line.strip() == "Playback started" and not started:
+                event = line.strip()
+                if event == "Playback started":
                     started = True
-                    if command is not None:
-                        start = time.monotonic()
-                        if (
-                            command("set_property", "pause", False).get("error")
-                            != "success"
-                        ):
-                            raise RuntimeError("mpv did not start playback")
-                        print(
-                            f"Audio unpause acknowledged in {(time.monotonic() - start) * 1000:.0f} ms",
-                            flush=True,
-                        )
+                if event == cue and command is not None and not audio_started:
+                    if offset > 0:
+                        time.sleep(offset / 1000)
+                    start = time.monotonic()
+                    if (
+                        command("set_property", "pause", False).get("error")
+                        != "success"
+                    ):
+                        raise RuntimeError("mpv did not start playback")
+                    audio_started = True
+                    print(
+                        f"Audio unpause acknowledged in {(time.monotonic() - start) * 1000:.0f} ms after the command",
+                        flush=True,
+                    )
             if router.wait() or not started:
                 raise RuntimeError("router playback or stock service recovery failed")
-            if audio is not None and audio.wait(timeout=5):
+            if audio is not None and (not audio_started or audio.wait(timeout=10)):
                 raise RuntimeError("mpv playback failed")
     finally:
         if not handed_off:

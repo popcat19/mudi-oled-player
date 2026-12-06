@@ -5,6 +5,7 @@ set -eu
 workdir=$1
 watchdog_seconds=$2
 version=${3:-}
+audio_lead=${4:-0}
 service=/etc/init.d/mcu
 lock=/tmp/mudi-oled-player.lock
 worker=
@@ -64,8 +65,19 @@ trap 'exit 1' HUP INT TERM
     exit 1
 }
 "$service" status
-current=$(ubus -t 5 call mcu version)
-if [ -n "$version" ] && [ "$(printf '%s' "$current" | jsonfilter -e '@.version')" != "$version" ]; then
+attempt=0
+while :; do
+    current=$(ubus -t 5 call mcu version 2>/dev/null) || current=
+    detected=$(printf '%s' "$current" | jsonfilter -e '@.version' 2>/dev/null) || detected=
+    [ -n "$detected" ] && break
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 3 ]; then
+        echo 'Could not read MCU firmware version' >&2
+        exit 1
+    fi
+    sleep 1
+done
+if [ -n "$version" ] && [ "$detected" != "$version" ]; then
     echo 'Unexpected MCU firmware version' >&2
     exit 1
 fi
@@ -99,7 +111,7 @@ while [ -e /tmp/mcu.lock ]; do
     [ "$attempt" -lt 10 ] || { echo 'Stock service retained the UART lock' >&2; exit 1; }
     sleep 1
 done
-/usr/bin/eco "$workdir/display.lua" "$device" "$baud" "$workdir/video.frames" &
+/usr/bin/eco "$workdir/display.lua" "$device" "$baud" "$workdir/video.frames" "$audio_lead" &
 worker=$!
 printf '%s\n' "$worker" > "$lock/worker"
 wait "$worker"

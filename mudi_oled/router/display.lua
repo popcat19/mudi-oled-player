@@ -5,6 +5,7 @@ local termios = require 'eco.termios'
 local time = require 'eco.time'
 
 local device, baud, filename = arg[1], tonumber(arg[2]), arg[3]
+local audio_lead = tonumber(arg[4]) or 0
 local stream = assert(io.open(filename, 'r'))
 local fps, phases = assert(stream:read('*l')):match('^mudi%-oled%-v1 (%d+) (%d+)$')
 fps, phases = tonumber(fps), tonumber(phases)
@@ -47,19 +48,28 @@ end
 local function playback()
     local interval = 1 / (fps * phases)
     local written, late, max_gap = 0, 0, 0
+    write_frame('{"msg": "' .. string.rep(' ', 64) .. '"}')
+    time.sleep(1.25)
+    if audio_lead > 0 then
+        print('Audio cue')
+        time.sleep(audio_lead)
+    end
+
+    write_frame(frames[1])
     local start = time.now()
     local last_write = start
-    for index, payload in ipairs(frames) do
+    written = 1
+    print('Playback started')
+    for index = 2, #frames do
         wait_until(start + (index - 1) * interval)
-        if index > 1 and time.now() >= start + index * interval then
+        if time.now() >= start + index * interval then
             late = late + 1
         else
-            write_frame(payload)
+            write_frame(frames[index])
             local now = time.now()
             max_gap = math.max(max_gap, now - last_write)
             last_write = now
             written = written + 1
-            if index == 1 then print('Playback started') end
         end
         if index % (fps * phases * 25) == 0 then
             print(string.format('%ds scheduled, %d writes, %d late', index // (fps * phases), written, late))
