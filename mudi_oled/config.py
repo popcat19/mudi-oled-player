@@ -5,14 +5,20 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+METHODS = ("hybrid", "ascii", "contrast", "contour", "mask-fit")
+
 
 @dataclass(frozen=True)
 class Render:
+    method: str = "hybrid"
     fps: int = 8
     phases: int = 1
     ramp: str = "202e3a2b2340"
     edge_glyph: str = "aa"
     edge_threshold: int = 20
+    edge_upper_max: int = 80
+    edge_lower_min: int = 180
+    glyphs: str = "202e2c3a3b212b2d5f3d7c2f28295b5d3c3e23402aa2aaab"
     phase_pixel_budget: int = 64
     font: Path | None = None
 
@@ -21,15 +27,21 @@ class Render:
             raise ValueError("render.fps must be an integer from 1 to 30")
         if type(self.phases) is not int or self.phases not in (1, 2):
             raise ValueError("render.phases must be 1 or 2")
-        if any(not s or len(s) % 2 for s in (self.ramp, self.edge_glyph)):
-            raise ValueError("render glyph bytes must be written as hex pairs")
-        validate_glyphs(bytes.fromhex(self.ramp))
+        if self.method not in METHODS:
+            raise ValueError(f"render.method must be one of {', '.join(METHODS)}")
+        for value in (self.ramp, self.edge_glyph, self.glyphs):
+            if not isinstance(value, str) or not bytes.fromhex(value):
+                raise ValueError("render glyph palettes must be nonempty hex strings")
+            validate_glyphs(bytes.fromhex(value))
         edge = bytes.fromhex(self.edge_glyph)
         validate_glyphs(edge)
         if len(edge) != 1:
             raise ValueError("render.edge_glyph must be one byte")
         if type(self.edge_threshold) is not int or not 1 <= self.edge_threshold <= 255:
             raise ValueError("render.edge_threshold must be an integer from 1 to 255")
+        for threshold in (self.edge_upper_max, self.edge_lower_min):
+            if type(threshold) is not int or not 0 <= threshold <= 255:
+                raise ValueError("hybrid cutoffs must be integers from 0 to 255")
         if (
             type(self.phase_pixel_budget) is not int
             or not 0 <= self.phase_pixel_budget <= 256
@@ -37,8 +49,10 @@ class Render:
             raise ValueError(
                 "render.phase_pixel_budget must be an integer from 0 to 256"
             )
-        if self.phases == 2 and self.font is None:
-            raise ValueError("render.font is required for two-phase rendering")
+        if (
+            self.phases == 2 or self.method in ("contour", "mask-fit")
+        ) and self.font is None:
+            raise ValueError("render.font is required for mask-based rendering")
 
 
 def validate_glyphs(glyphs):

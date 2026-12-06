@@ -2,6 +2,7 @@
 path = "video.mp4"
 
 [render]
+method = "hybrid"
 fps = 8
 phases = 2
 font = "glyphs.json"

@@ -4,11 +4,13 @@ start = 0
 # duration = 16
 
 [render]
+method = "hybrid"
 fps = 8
 phases = 1
 ramp = "202e3a2b2340"
 edge_glyph = "aa"
-edge_threshold = 20
+edge_upper_max = 80
+edge_lower_min = 180
 
 [router]
 host = "root@mudi"

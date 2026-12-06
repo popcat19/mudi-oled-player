@@ -1,6 +1,6 @@
 # Mudi OLED Player
 
-Play a local video on the built-in OLED of a GL.iNet GL-E750 (Mudi) with optional audio on the computer running the player. The renderer fits the source to 128×64 pixels and maps it to the MCU's 16×4 grid of 8×16 glyphs. The default 8 fps preserves the source timeline, and the player skips missed write deadlines.
+Play a local video on the built-in OLED of a GL.iNet GL-E750 (Mudi) with optional audio on the computer running the player. The renderer maps video to the MCU's 16×4 grid of 8×16 glyphs. The default 8 fps preserves the source timeline, and the player skips missed write deadlines.
 
 ## Setup
 
@@ -23,6 +23,16 @@ The router stages the frame stream under `/tmp`. Playback temporarily pauses the
 
 ## Rendering
 
+Choose an example config or set `render.method` in your own TOML file.
+
+| Method | Example | Rendering behavior |
+| --- | --- | --- |
+| `hybrid` | [hybrid.toml](examples/hybrid.toml) | Original Bad Apple renderer. Downsample to 16×8 and use `0xAA` for dark-to-light lower edges. |
+| `ascii` | [ascii.toml](examples/ascii.toml) | Same 16×8 sampling with an ASCII brightness ramp. |
+| `contrast` | [contrast.toml](examples/contrast.toml) | Initial release renderer. Use contrast between the halves of each 8×16 cell to select the lower-edge glyph. |
+| `contour` | [contour.toml](examples/contour.toml) | Select directional glyphs by how closely their lit strokes follow the silhouette. |
+| `mask-fit` | [mask-fit.toml](examples/mask-fit.toml) | Select glyphs for edge cells by minimizing pixel error across the whole cell. |
+
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `media.start` | `0` | Start time in seconds for video and audio. |
@@ -30,12 +40,14 @@ The router stages the frame stream under `/tmp`. Playback temporarily pauses the
 | `render.fps` | `8` | Number of source frames sampled per second. |
 | `render.ramp` | `202e3a2b2340` | Hex-encoded glyph bytes ordered from dark to light. |
 | `render.edge_glyph` | `aa` | Single byte for cells with a brighter lower half. |
-| `render.edge_threshold` | `20` | Minimum luma difference for the lower edge glyph. |
+| `render.edge_upper_max` / `render.edge_lower_min` | `80` / `180` | Upper and lower brightness cutoffs for `hybrid`. |
+| `render.edge_threshold` | `20` | Minimum luma difference for `contrast`. |
+| `render.glyphs` | ASCII strokes and tested high bytes | Hex-encoded candidate glyphs for the mask-based renderers and second-phase substitutions. |
 | `render.phases` | `1` | One steady write or two equally spaced writes per source frame. |
-| `render.font` | unset | JSON glyph masks required for two phases. |
+| `render.font` | unset | JSON glyph masks required by `contour`, `mask-fit`, and any two-phase profile. |
 | `render.phase_pixel_budget` | `64` | Maximum extra lit pixels in the second phase according to the masks. |
 
-The two-phase renderer keeps the hybrid glyphs in the first phase. In the second, it selects glyphs whose masks retain the original strokes and add pixels near a silhouette edge. Alternation can produce shimmer because the MCU updates glyphs sequentially. UART write counts measure transport, while visible updates depend on the MCU and OLED.
+The two-phase renderer keeps the selected method's glyphs in the first phase. In the second, it selects glyphs whose masks retain the original strokes and add pixels near a silhouette edge. Alternation can produce shimmer because the MCU updates glyphs sequentially. UART write counts measure transport, while visible updates depend on the MCU and OLED.
 
 Copy `examples/two-phase.toml` for a two-phase profile and supply your own glyph masks. The following command uses the table layout found in the public GL-E750 MCU 1.0.7 image. Its masks approximate the installed 2.0.8 font. A mask map recorded from the target device can be supplied in the same format.
 

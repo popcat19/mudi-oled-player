@@ -1,0 +1,14 @@
+[media]
+path = "video.mp4"
+
+[render]
+method = "mask-fit"
+fps = 8
+font = "glyphs.json"
+
+[router]
+host = "root@mudi"
+mcu_version = "V 2.0.8"
+
+[audio]
+enabled = true

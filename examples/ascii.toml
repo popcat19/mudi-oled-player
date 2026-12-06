@@ -1,0 +1,13 @@
+[media]
+path = "video.mp4"
+
+[render]
+method = "ascii"
+fps = 8
+
+[router]
+host = "root@mudi"
+mcu_version = "V 2.0.8"
+
+[audio]
+enabled = true
